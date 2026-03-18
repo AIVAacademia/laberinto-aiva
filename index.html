@@ -1,0 +1,626 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Laberinto AIVA: Aventura Digital</title>
+    <!-- Cargar Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Cargar React y ReactDOM -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+    <!-- Cargar Babel para procesar JSX en el navegador -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <style>
+        body { margin: 0; background-color: #0f172a; touch-action: none; overflow: hidden; }
+        canvas { image-rendering: pixelated; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef, useCallback } = React;
+
+        // --- ÍCONOS SVG (Reemplazo de Lucide para versión un archivo) ---
+        const Play = (props) => <svg width={props.size||24} height={props.size||24} viewBox="0 0 24 24" fill={props.fill||"none"} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={props.className}><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>;
+        const Pause = (props) => <svg width={props.size||24} height={props.size||24} viewBox="0 0 24 24" fill={props.fill||"none"} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={props.className}><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></svg>;
+        const LogOut = (props) => <svg width={props.size||24} height={props.size||24} viewBox="0 0 24 24" fill={props.fill||"none"} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={props.className}><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>;
+        const Camera = (props) => <svg width={props.size||24} height={props.size||24} viewBox="0 0 24 24" fill={props.fill||"none"} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={props.className}><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"></path><circle cx="12" cy="13" r="3"></circle></svg>;
+        const RefreshCw = (props) => <svg width={props.size||24} height={props.size||24} viewBox="0 0 24 24" fill={props.fill||"none"} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={props.className}><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>;
+        const Award = (props) => <svg width={props.size||24} height={props.size||24} viewBox="0 0 24 24" fill={props.fill||"none"} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={props.className}><circle cx="12" cy="8" r="7"></circle><polyline points="8.21 13.89 7 23 12 20 17 23 15.79 13.88"></polyline></svg>;
+        const ChevronUp = (props) => <svg width={props.size||32} height={props.size||32} viewBox="0 0 24 24" fill={props.fill||"none"} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={props.className}><polyline points="18 15 12 9 6 15"></polyline></svg>;
+        const ChevronDown = (props) => <svg width={props.size||32} height={props.size||32} viewBox="0 0 24 24" fill={props.fill||"none"} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={props.className}><polyline points="6 9 12 15 18 9"></polyline></svg>;
+        const ChevronLeft = (props) => <svg width={props.size||32} height={props.size||32} viewBox="0 0 24 24" fill={props.fill||"none"} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={props.className}><polyline points="15 18 9 12 15 6"></polyline></svg>;
+        const ChevronRight = (props) => <svg width={props.size||32} height={props.size||32} viewBox="0 0 24 24" fill={props.fill||"none"} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={props.className}><polyline points="9 18 15 12 9 6"></polyline></svg>;
+
+        // --- BASE DE DATOS DE PREGUNTAS Y TRIVIA ---
+        const Q_BASIC = [
+          { q: "¿Qué parte de la computadora usas para escribir?", options: ["El Monitor", "El Mouse", "El Teclado", "La Impresora"], a: 2 },
+          { q: "¿Cómo se llama la pantalla donde vemos los dibujos y juegos?", options: ["El Monitor", "El CPU", "El Teclado", "El Ratón"], a: 0 },
+          { q: "¿Qué usamos para hacer clic y mover la flechita?", options: ["El Teclado", "El Mouse (Ratón)", "El Parlante", "El Micrófono"], a: 1 },
+          { q: "¿Cuál es el 'cerebro' de la computadora?", options: ["El Teclado", "La Pantalla", "El CPU (Procesador)", "El Cable"], a: 2 }
+        ];
+
+        const Q_WIN = [
+          { q: "¿Qué botón presionamos para apagar o buscar programas?", options: ["Botón de Inicio", "Botón de Volumen", "Botón Derecho", "Botón de Brillo"], a: 0 },
+          { q: "¿Dónde van los archivos cuando los borramos?", options: ["A la Nube", "A la Papelera de reciclaje", "Al Teclado", "A mis documentos"], a: 1 },
+          { q: "¿Qué figura usamos en la pantalla para abrir una carpeta?", options: ["Un círculo rojo", "Un basurero", "Un ícono de folder amarillo", "Una flecha"], a: 2 },
+          { q: "¿Para qué sirve la barra inferior de la pantalla?", options: ["Para cambiar la hora", "Barra de tareas (ver programas abiertos)", "Para apagar el monitor", "Para dibujar"], a: 1 }
+        ];
+
+        const Q_WORD = [
+          { q: "¿Para qué usamos Microsoft Word principalmente?", options: ["Para dibujar", "Para hacer cálculos", "Para escribir textos", "Para escuchar música"], a: 2 },
+          { q: "¿Qué tecla borra la letra que está antes del cursor?", options: ["Enter", "Espacio", "Shift", "Retroceso (Backspace)"], a: 3 },
+          { q: "¿Cómo hacemos para que una palabra se vea más oscura y gruesa?", options: ["Cursiva", "Subrayado", "Negrita", "Color de fuente"], a: 2 },
+          { q: "¿Qué botón usamos para guardar nuestro cuento?", options: ["El disquete ('Guardar')", "La X roja", "La Lupa", "La Impresora"], a: 0 }
+        ];
+
+        const Q_PPT = [
+          { q: "¿Para qué sirve PowerPoint?", options: ["Para hacer presentaciones", "Para navegar en internet", "Para escribir un libro", "Para jugar"], a: 0 },
+          { q: "¿Cómo se llama cada 'página' en PowerPoint?", options: ["Hoja", "Documento", "Diapositiva", "Celda"], a: 2 },
+          { q: "¿Qué tecla usamos generalmente para iniciar la presentación?", options: ["F1", "F5", "Enter", "Espacio"], a: 1 },
+          { q: "¿Podemos ponerle movimiento a los textos y dibujos?", options: ["No se puede", "Sí, usando Animaciones", "Solo a los videos", "Solo al texto"], a: 1 }
+        ];
+
+        const Q_EXCEL = [
+          { q: "¿Para qué se usa Excel principalmente?", options: ["Para hacer cálculos y tablas", "Para pintar", "Para ver videos", "Para hacer diapositivas"], a: 0 },
+          { q: "¿Cómo se llaman los cuadritos donde escribimos en Excel?", options: ["Cuadros de texto", "Cajas", "Celdas", "Píxeles"], a: 2 },
+          { q: "Excel se organiza en Columnas (letras) y...", options: ["Líneas", "Filas (números)", "Párrafos", "Páginas"], a: 1 },
+          { q: "¿Qué signo usamos al inicio para hacer una suma o fórmula?", options: ["El signo más (+)", "El signo igual (=)", "El asterisco (*)", "El signo de dólar ($)"], a: 1 }
+        ];
+
+        const Q_NET = [
+          { q: "¿Qué es Google Chrome o Microsoft Edge?", options: ["Juegos de autos", "Navegadores de Internet", "Antivirus", "Reproductores de música"], a: 1 },
+          { q: "¿Qué es una Inteligencia Artificial (IA)?", options: ["Un robot de metal", "Un programa que aprende y ayuda a resolver tareas", "Un tipo de virus", "Un teclado especial"], a: 1 },
+          { q: "Si buscas información escolar en Internet, ¿qué debes hacer?", options: ["Hacer clic en todos los anuncios", "Entrar a sitios seguros y consultar a un adulto", "Descargar juegos gratis", "Dar tu dirección"], a: 1 },
+          { q: "¿Qué significa la 'nube' en internet?", options: ["Un lugar en internet para guardar archivos", "El clima del día", "Un juego de volar", "Una red social"], a: 0 }
+        ];
+
+        const Q_SCRATCH = [
+          { q: "En Scratch, ¿qué bloque usamos para que el juego inicie?", options: ["Detener todo", "Apagar", "Al presionar bandera verde", "Siguiente disfraz"], a: 2 },
+          { q: "¿Qué es un 'Objeto' o 'Sprite' en Scratch?", options: ["El código", "El escenario de fondo", "El personaje o dibujo que programamos", "Un sonido"], a: 2 },
+          { q: "¿Qué bloque usamos para que un personaje no deje de moverse nunca?", options: ["Repetir 10", "Esperar 1 segundo", "Por siempre", "Ir a X:0 Y:0"], a: 2 },
+          { q: "¿Para qué sirve la mochila en Scratch?", options: ["Para llevar cuadernos", "Para guardar código, objetos o sonidos", "Para borrar todo", "Para cambiar el color"], a: 1 }
+        ];
+
+        const Q_ADVANCED = [
+          { q: "¿Qué atajo de teclado se usa para 'Copiar' un texto?", options: ["Ctrl + P", "Ctrl + V", "Ctrl + C", "Ctrl + X"], a: 2 },
+          { q: "¿Qué componente de la computadora guarda la información permanentemente?", options: ["La Memoria RAM", "El Procesador", "El Disco Duro (o SSD)", "La Tarjeta de Video"], a: 2 },
+          { q: "En Excel, ¿qué función usamos para sumar muchas celdas rápido?", options: ["=TOTAL", "=SUMA", "=CALCULAR", "=MAS"], a: 1 },
+          { q: "¿Qué es un algoritmo en programación?", options: ["Un problema matemático imposible", "Una serie de pasos ordenados para resolver un problema", "Un virus de internet", "Un componente de hardware"], a: 1 },
+          { q: "En Word, ¿qué atajo usamos para 'Pegar' algo que copiamos?", options: ["Ctrl + V", "Ctrl + P", "Ctrl + C", "Ctrl + G"], a: 0 },
+          { q: "¿Qué pasa si presionamos Alt + F4 en Windows?", options: ["Se abre internet", "Se apaga la pantalla", "Se cierra el programa o ventana activa", "Se guarda el archivo"], a: 2 },
+          { q: "En PowerPoint, ¿cómo llamamos al efecto de paso entre una diapositiva y otra?", options: ["Animación", "Transición", "Movimiento", "Efecto especial"], a: 1 },
+          { q: "¿Qué atajo de teclado deshace tu última acción si te equivocas?", options: ["Ctrl + Y", "Ctrl + Z", "Ctrl + U", "Ctrl + D"], a: 1 }
+        ];
+
+        const getQuestionForLevel = (lvl) => {
+          if (lvl === 1) return Q_BASIC[Math.floor(Math.random() * Q_BASIC.length)];
+          if (lvl === 2) return Q_WIN[Math.floor(Math.random() * Q_WIN.length)];
+          if (lvl === 3) return Q_WORD[Math.floor(Math.random() * Q_WORD.length)];
+          if (lvl === 4) return Q_PPT[Math.floor(Math.random() * Q_PPT.length)];
+          if (lvl === 5) return Q_EXCEL[Math.floor(Math.random() * Q_EXCEL.length)];
+          if (lvl === 6) return Q_NET[Math.floor(Math.random() * Q_NET.length)];
+          if (lvl === 7) return Q_SCRATCH[Math.floor(Math.random() * Q_SCRATCH.length)];
+          return Q_ADVANCED[Math.floor(Math.random() * Q_ADVANCED.length)];
+        };
+
+        const TRIVIAS = [
+          "¡Sabías que... el primer 'mouse' de computadora estaba hecho de madera!",
+          "¡Sabías que... con las teclas Ctrl + Z puedes deshacer si te equivocas!",
+          "¡Sabías que... Scratch fue creado por la universidad MIT para enseñar a programar!",
+          "¡Sabías que... la primera computadora pesaba más de 27 toneladas!",
+          "¡Sabías que... el nombre 'Google' viene de 'Googol' (un 1 con 100 ceros)!"
+        ];
+
+        // --- LABERINTOS (1 = Muro, 0 = Punto, 2 = Pregunta, 3 = Vacío) ---
+        const LEVELS = [
+          [
+            "1111111111111111111",
+            "1200000001000000021",
+            "1011111101011111101",
+            "1000000000000000001",
+            "1011101111111011101",
+            "1000001333331000001",
+            "1111101311131011111",
+            "3333101313131013333",
+            "1111101311131011111",
+            "1000001333331000001",
+            "1011101111111011101",
+            "1000000000000000001",
+            "1011101110111011101",
+            "1000000000000000001",
+            "1011111101011111101",
+            "1000000000000000001",
+            "1011111101011111101",
+            "1200000001000000021",
+            "1111111111111111111"
+          ],
+          [
+            "1111111111111111111",
+            "1200000111110000021",
+            "1011110111110111101",
+            "1011110000000111101",
+            "1000000111110000001",
+            "1111110111110111111",
+            "3333310001000133333",
+            "1111110103010111111",
+            "1000000103010000001",
+            "1011110111110111101",
+            "1000010000000100001",
+            "1111011101011101111",
+            "1000000001000000001",
+            "1011011111111101101",
+            "1011000001000001101",
+            "1000000000000000001",
+            "1011011111111101101",
+            "1200000002000000021",
+            "1111111111111111111"
+          ]
+        ];
+
+        const TILE_SIZE = 20;
+        const ROWS = 19;
+        const COLS = 19;
+        const CANVAS_WIDTH = COLS * TILE_SIZE;
+        const CANVAS_HEIGHT = ROWS * TILE_SIZE;
+
+        const playSound = (type) => {
+          try {
+            const ctx = new (window.AudioContext || window.webkitAudioContext)();
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+
+            if (type === 'coin') {
+              osc.type = 'sine'; osc.frequency.setValueAtTime(800, ctx.currentTime);
+              osc.frequency.exponentialRampToValueAtTime(1200, ctx.currentTime + 0.1);
+              gain.gain.setValueAtTime(0.1, ctx.currentTime); gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.1);
+              osc.start(); osc.stop(ctx.currentTime + 0.1);
+            } else if (type === 'question') {
+              osc.type = 'square'; osc.frequency.setValueAtTime(400, ctx.currentTime);
+              osc.frequency.setValueAtTime(600, ctx.currentTime + 0.1);
+              gain.gain.setValueAtTime(0.1, ctx.currentTime); gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.3);
+              osc.start(); osc.stop(ctx.currentTime + 0.3);
+            } else if (type === 'success') {
+              osc.type = 'triangle'; osc.frequency.setValueAtTime(400, ctx.currentTime);
+              osc.frequency.setValueAtTime(600, ctx.currentTime + 0.1); osc.frequency.setValueAtTime(800, ctx.currentTime + 0.2);
+              gain.gain.setValueAtTime(0.1, ctx.currentTime); gain.gain.linearRampToValueAtTime(0, ctx.currentTime + 0.4);
+              osc.start(); osc.stop(ctx.currentTime + 0.4);
+            } else if (type === 'error') {
+              osc.type = 'sawtooth'; osc.frequency.setValueAtTime(150, ctx.currentTime);
+              osc.frequency.exponentialRampToValueAtTime(100, ctx.currentTime + 0.3);
+              gain.gain.setValueAtTime(0.1, ctx.currentTime); gain.gain.linearRampToValueAtTime(0, ctx.currentTime + 0.3);
+              osc.start(); osc.stop(ctx.currentTime + 0.3);
+            }
+          } catch (e) {}
+        };
+
+        function AivaPacEdu() {
+          const [gameState, setGameState] = useState('START');
+          const [playerName, setPlayerName] = useState('');
+          const [score, setScore] = useState(0);
+          const [level, setLevel] = useState(1);
+          const [lives, setLives] = useState(3);
+          
+          const [currentQuestion, setCurrentQuestion] = useState(null);
+          const [currentTrivia, setCurrentTrivia] = useState("");
+          
+          const canvasRef = useRef(null);
+          const requestRef = useRef();
+          
+          const mapRef = useRef([]);
+          const playerRef = useRef({ x: 9 * TILE_SIZE, y: 15 * TILE_SIZE, dx: 0, dy: 0, nextDx: 0, nextDy: 0, speed: 1 });
+          const ghostsRef = useRef([]);
+          const dotsCountRef = useRef(0);
+
+          const initLevel = useCallback((lvl) => {
+            const levelIndex = (lvl - 1) % LEVELS.length;
+            const template = LEVELS[levelIndex];
+            let dots = 0;
+            const newMap = [];
+            
+            for (let r = 0; r < ROWS; r++) {
+              const row = [];
+              for (let c = 0; c < COLS; c++) {
+                const val = parseInt(template[r][c]);
+                row.push(val);
+                if (val === 0 || val === 2) dots++;
+              }
+              newMap.push(row);
+            }
+            
+            if (lvl >= 5) {
+              const zeros = [];
+              for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                  if (newMap[r][c] === 0) zeros.push({r, c});
+                }
+              }
+              if (zeros.length > 0) {
+                const rnd = Math.floor(Math.random() * zeros.length);
+                const {r, c} = zeros[rnd];
+                newMap[r][c] = 2;
+              }
+            }
+
+            mapRef.current = newMap;
+            dotsCountRef.current = dots;
+            
+            playerRef.current = { x: 9 * TILE_SIZE, y: 15 * TILE_SIZE, dx: 0, dy: 0, nextDx: 0, nextDy: 0, speed: 1 };
+            
+            let numGhosts = 1;
+            if (lvl >= 4 && lvl <= 6) numGhosts = 2;
+            else if (lvl >= 7) numGhosts = 3;
+            
+            const ghosts = [];
+            const colors = ['#ff0044', '#00ffcc', '#ff9900', '#cc00ff', '#ff3333'];
+            const baseSpeed = lvl < 4 ? 0.25 : (lvl < 7 ? 0.5 : 1); 
+            
+            for (let i = 0; i < numGhosts; i++) {
+              ghosts.push({
+                x: 9 * TILE_SIZE,
+                y: 7 * TILE_SIZE,
+                dx: i % 2 === 0 ? baseSpeed : -baseSpeed,
+                dy: 0,
+                speed: baseSpeed,
+                color: colors[i % colors.length],
+                releaseTime: 0
+              });
+            }
+            ghostsRef.current = ghosts;
+          }, []);
+
+          const startGame = () => {
+            if (!playerName.trim()) { alert("¡Escribe tu nombre para empezar!"); return; }
+            setScore(0); setLevel(1); setLives(3); initLevel(1); setGameState('PLAYING');
+          };
+
+          const handleNextLevel = () => {
+            const nextLvl = level + 1;
+            setLevel(nextLvl); initLevel(nextLvl);
+            setCurrentTrivia(TRIVIAS[Math.floor(Math.random() * TRIVIAS.length)]);
+            setGameState('TRIVIA');
+          };
+
+          const handleKeyDown = useCallback((e) => {
+            if (gameState !== 'PLAYING') return;
+            const p = playerRef.current;
+            if (e.key === 'ArrowUp' || e.key === 'w') { p.nextDx = 0; p.nextDy = -p.speed; }
+            if (e.key === 'ArrowDown' || e.key === 's') { p.nextDx = 0; p.nextDy = p.speed; }
+            if (e.key === 'ArrowLeft' || e.key === 'a') { p.nextDx = -p.speed; p.nextDy = 0; }
+            if (e.key === 'ArrowRight' || e.key === 'd') { p.nextDx = p.speed; p.nextDy = 0; }
+          }, [gameState]);
+
+          const handleMobileControl = (dir) => {
+            if (gameState !== 'PLAYING') return;
+            const p = playerRef.current;
+            if (dir === 'UP') { p.nextDx = 0; p.nextDy = -p.speed; }
+            if (dir === 'DOWN') { p.nextDx = 0; p.nextDy = p.speed; }
+            if (dir === 'LEFT') { p.nextDx = -p.speed; p.nextDy = 0; }
+            if (dir === 'RIGHT') { p.nextDx = p.speed; p.nextDy = 0; }
+          };
+
+          useEffect(() => {
+            window.addEventListener('keydown', handleKeyDown);
+            return () => window.removeEventListener('keydown', handleKeyDown);
+          }, [handleKeyDown]);
+
+          const updateGame = useCallback(() => {
+            if (gameState !== 'PLAYING') return;
+
+            const p = playerRef.current;
+            const map = mapRef.current;
+
+            const getCell = (r, c) => {
+                if (c < 0 || c >= COLS) return 0;
+                if (r < 0 || r >= ROWS) return 1;
+                return map[r][c];
+            };
+
+            const isAlignedPlayer = Number.isInteger(p.x / TILE_SIZE) && Number.isInteger(p.y / TILE_SIZE);
+
+            if (isAlignedPlayer) {
+                const c = p.x / TILE_SIZE;
+                const r = p.y / TILE_SIZE;
+
+                if (p.nextDx !== 0 || p.nextDy !== 0) {
+                    const nextC = c + (p.nextDx > 0 ? 1 : (p.nextDx < 0 ? -1 : 0));
+                    const nextR = r + (p.nextDy > 0 ? 1 : (p.nextDy < 0 ? -1 : 0));
+                    if (getCell(nextR, nextC) !== 1) { p.dx = p.nextDx; p.dy = p.nextDy; }
+                }
+
+                const curC = c + (p.dx > 0 ? 1 : (p.dx < 0 ? -1 : 0));
+                const curR = r + (p.dy > 0 ? 1 : (p.dy < 0 ? -1 : 0));
+                if (getCell(curR, curC) === 1) { p.dx = 0; p.dy = 0; }
+            }
+
+            p.x += p.dx; p.y += p.dy;
+
+            if (p.x < -TILE_SIZE) p.x = CANVAS_WIDTH - p.speed;
+            else if (p.x > CANVAS_WIDTH) p.x = -TILE_SIZE + p.speed;
+
+            const centerC = Math.floor((p.x + TILE_SIZE / 2) / TILE_SIZE);
+            const centerR = Math.floor((p.y + TILE_SIZE / 2) / TILE_SIZE);
+
+            if (centerR >= 0 && centerR < ROWS && centerC >= 0 && centerC < COLS) {
+              if (map[centerR][centerC] === 0) {
+                map[centerR][centerC] = 3;
+                setScore(s => s + 10);
+                playSound('coin');
+                dotsCountRef.current--;
+              } else if (map[centerR][centerC] === 2) {
+                map[centerR][centerC] = 3;
+                dotsCountRef.current--;
+                playSound('question');
+                const q = getQuestionForLevel(level);
+                setCurrentQuestion({ ...q, r: centerR, c: centerC });
+                setGameState('QUESTION');
+                return; 
+              }
+            }
+
+            ghostsRef.current.forEach(g => {
+              if (Date.now() < g.releaseTime) return;
+
+              const isAlignedGhost = Math.abs(g.x % TILE_SIZE) < 0.01 && Math.abs(g.y % TILE_SIZE) < 0.01;
+              
+              if (isAlignedGhost) {
+                  g.x = Math.round(g.x / TILE_SIZE) * TILE_SIZE;
+                  g.y = Math.round(g.y / TILE_SIZE) * TILE_SIZE;
+                  const c = Math.round(g.x / TILE_SIZE);
+                  const r = Math.round(g.y / TILE_SIZE);
+                  
+                  const possibleDirs = [];
+                  const dirs = [{ dx: g.speed, dy: 0 }, { dx: -g.speed, dy: 0 }, { dx: 0, dy: g.speed }, { dx: 0, dy: -g.speed }];
+
+                  dirs.forEach(dir => {
+                      if (dir.dx === -g.dx && dir.dy === -g.dy && (g.dx !== 0 || g.dy !== 0)) return;
+                      const nextC = c + (dir.dx > 0 ? 1 : (dir.dx < 0 ? -1 : 0));
+                      const nextR = r + (dir.dy > 0 ? 1 : (dir.dy < 0 ? -1 : 0));
+                      if (getCell(nextR, nextC) !== 1) possibleDirs.push(dir);
+                  });
+
+                  if (possibleDirs.length === 0) { g.dx = -g.dx; g.dy = -g.dy; } 
+                  else {
+                      const picked = possibleDirs[Math.floor(Math.random() * possibleDirs.length)];
+                      g.dx = picked.dx; g.dy = picked.dy;
+                  }
+              }
+
+              g.x += g.dx; g.y += g.dy;
+
+              if (g.x < -TILE_SIZE) g.x = CANVAS_WIDTH - g.speed;
+              else if (g.x > CANVAS_WIDTH) g.x = -TILE_SIZE + g.speed;
+
+              const dist = Math.hypot((p.x - g.x), (p.y - g.y));
+              if (dist < TILE_SIZE * 0.7 && Date.now() >= g.releaseTime) {
+                playSound('error');
+                setLives(l => {
+                  const newLives = l - 1;
+                  if (newLives <= 0) setGameState('GAMEOVER');
+                  else {
+                    p.x = 9 * TILE_SIZE; p.y = 15 * TILE_SIZE; p.dx = 0; p.dy = 0; p.nextDx = 0; p.nextDy = 0;
+                    ghostsRef.current.forEach(gh => { gh.x = 9*TILE_SIZE; gh.y = 7*TILE_SIZE; });
+                  }
+                  return newLives;
+                });
+              }
+            });
+
+            if (dotsCountRef.current <= 0 && gameState === 'PLAYING') {
+              if (level >= 10) setGameState('VICTORY');
+              else handleNextLevel();
+            }
+
+          }, [gameState, level, initLevel]);
+
+          const draw = useCallback(() => {
+            const canvas = canvasRef.current;
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+            
+            ctx.fillStyle = '#0a0a2a';
+            ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+            const map = mapRef.current;
+            if (!map || map.length === 0) return;
+
+            for (let r = 0; r < ROWS; r++) {
+              for (let c = 0; c < COLS; c++) {
+                const x = c * TILE_SIZE; const y = r * TILE_SIZE;
+                if (map[r][c] === 1) {
+                  ctx.fillStyle = '#1e3a8a'; ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+                  ctx.strokeStyle = '#3b82f6'; ctx.lineWidth = 2; ctx.strokeRect(x + 1, y + 1, TILE_SIZE - 2, TILE_SIZE - 2);
+                } else if (map[r][c] === 0) {
+                  ctx.fillStyle = '#fbbf24'; ctx.beginPath(); ctx.arc(x + TILE_SIZE/2, y + TILE_SIZE/2, 3, 0, Math.PI * 2); ctx.fill();
+                } else if (map[r][c] === 2) {
+                  ctx.fillStyle = '#10b981'; ctx.fillRect(x + 4, y + 4, TILE_SIZE - 8, TILE_SIZE - 8);
+                  ctx.fillStyle = 'white'; ctx.font = 'bold 12px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+                  ctx.fillText('?', x + TILE_SIZE/2, y + TILE_SIZE/2);
+                }
+              }
+            }
+
+            ghostsRef.current.forEach(g => {
+              ctx.globalAlpha = Date.now() < g.releaseTime ? 0.4 : 1; // Hacer transparentes si están en espera
+              ctx.fillStyle = g.color; ctx.beginPath();
+              ctx.arc(g.x + TILE_SIZE/2, g.y + TILE_SIZE/2, TILE_SIZE/2 - 2, Math.PI, 0);
+              ctx.lineTo(g.x + TILE_SIZE - 2, g.y + TILE_SIZE - 2); ctx.lineTo(g.x + TILE_SIZE/2, g.y + TILE_SIZE/2 + 2); ctx.lineTo(g.x + 2, g.y + TILE_SIZE - 2);
+              ctx.fill();
+              ctx.fillStyle = 'white'; ctx.beginPath(); ctx.arc(g.x + TILE_SIZE/3, g.y + TILE_SIZE/3, 3, 0, Math.PI*2); ctx.arc(g.x + (TILE_SIZE*2)/3, g.y + TILE_SIZE/3, 3, 0, Math.PI*2); ctx.fill();
+              ctx.fillStyle = 'black'; ctx.beginPath(); ctx.arc(g.x + TILE_SIZE/3 + (g.dx>0?1:(g.dx<0?-1:0)), g.y + TILE_SIZE/3, 1, 0, Math.PI*2); ctx.arc(g.x + (TILE_SIZE*2)/3 + (g.dx>0?1:(g.dx<0?-1:0)), g.y + TILE_SIZE/3, 1, 0, Math.PI*2); ctx.fill();
+              ctx.globalAlpha = 1;
+            });
+
+            const p = playerRef.current;
+            ctx.fillStyle = '#fde047'; ctx.beginPath();
+            const time = Date.now(); const mouthOpen = (Math.sin(time / 100) + 1) / 2; const angleOffset = mouthOpen * 0.5;
+            let baseAngle = 0;
+            if (p.dx > 0) baseAngle = 0; else if (p.dx < 0) baseAngle = Math.PI; else if (p.dy > 0) baseAngle = Math.PI / 2; else if (p.dy < 0) baseAngle = -Math.PI / 2;
+            ctx.arc(p.x + TILE_SIZE/2, p.y + TILE_SIZE/2, TILE_SIZE/2 - 2, baseAngle + angleOffset, baseAngle + Math.PI * 2 - angleOffset);
+            ctx.lineTo(p.x + TILE_SIZE/2, p.y + TILE_SIZE/2); ctx.fill();
+
+          }, []);
+
+          const tick = useCallback(() => {
+            updateGame(); draw(); requestRef.current = requestAnimationFrame(tick);
+          }, [updateGame, draw]);
+
+          useEffect(() => {
+            requestRef.current = requestAnimationFrame(tick);
+            return () => cancelAnimationFrame(requestRef.current);
+          }, [tick]);
+
+          const handleAnswer = (index) => {
+            if (index === currentQuestion.a) {
+              playSound('success'); setScore(s => s + 100); alert("¡Correcto! +100 puntos");
+              ghostsRef.current.forEach((gh, i) => {
+                gh.x = 9 * TILE_SIZE; gh.y = 7 * TILE_SIZE; gh.dx = i % 2 === 0 ? gh.speed : -gh.speed; gh.dy = 0; gh.releaseTime = Date.now() + 5000;
+              });
+            } else {
+              playSound('error'); alert(`Oh no... la respuesta era: ${currentQuestion.options[currentQuestion.a]}`);
+            }
+            setCurrentQuestion(null);
+            if (dotsCountRef.current <= 0) {
+              if (level >= 10) setGameState('VICTORY'); else handleNextLevel();
+            } else { setGameState('PLAYING'); }
+          };
+
+          const handleScreenshot = async () => {
+            const sCanvas = document.createElement('canvas'); sCanvas.width = 1920; sCanvas.height = 1080; const ctx = sCanvas.getContext('2d');
+            const gradient = ctx.createLinearGradient(0, 0, 1920, 1080); gradient.addColorStop(0, '#1e3a8a'); gradient.addColorStop(1, '#4c1d95');
+            ctx.fillStyle = gradient; ctx.fillRect(0, 0, 1920, 1080);
+            ctx.strokeStyle = 'rgba(255,255,255,0.05)'; ctx.lineWidth = 2;
+            for(let i = 0; i < 1920; i+= 50) { ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 1080); ctx.stroke(); ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(1920, i); ctx.stroke(); }
+            
+            ctx.fillStyle = '#fbbf24'; ctx.font = 'bold 70px Arial'; ctx.textAlign = 'center'; ctx.fillText('Academia AIVA', 1920/2, 90);
+            ctx.fillStyle = 'white'; ctx.font = 'bold 45px Arial'; ctx.fillText('Aventura Digital', 1920/2, 150);
+
+            if (canvasRef.current) {
+              const scale = 2.2; const dWidth = CANVAS_WIDTH * scale; const dHeight = CANVAS_HEIGHT * scale;
+              const dx = (1920 - dWidth) / 2; const dy = (1080 - dHeight) / 2 + 60;
+              ctx.fillStyle = '#0a0a2a'; ctx.fillRect(dx - 10, dy - 10, dWidth + 20, dHeight + 20);
+              ctx.strokeStyle = '#10b981'; ctx.lineWidth = 5; ctx.strokeRect(dx - 10, dy - 10, dWidth + 20, dHeight + 20);
+              ctx.drawImage(canvasRef.current, dx, dy, dWidth, dHeight);
+            }
+
+            const cardX = 1380; const cardY = 740;
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
+            if(ctx.roundRect) { ctx.roundRect(cardX, cardY, 500, 300, 20); } else { ctx.fillRect(cardX, cardY, 500, 300); }
+            ctx.fill(); ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 4;
+            if(ctx.roundRect) { ctx.strokeRect(cardX, cardY, 500, 300, 20); } else { ctx.strokeRect(cardX, cardY, 500, 300); }
+
+            ctx.fillStyle = '#fcd34d'; ctx.font = 'bold 40px Arial'; ctx.textAlign = 'left'; ctx.fillText('🏆 Logro Alcanzado', cardX + 40, cardY + 70);
+            ctx.fillStyle = 'white'; ctx.font = '35px Arial'; ctx.fillText(`Alumno: ${playerName}`, cardX + 40, cardY + 140); ctx.fillText(`Nivel: ${level}`, cardX + 40, cardY + 200);
+            ctx.fillStyle = '#10b981'; ctx.font = 'bold 45px Arial'; ctx.fillText(`Puntos: ${score}`, cardX + 40, cardY + 260);
+
+            const link = document.createElement('a'); link.download = `Logro_AIVA_${playerName}.png`; link.href = sCanvas.toDataURL('image/png'); link.click();
+          };
+
+          if (gameState === 'START') {
+            return (
+              <div className="flex flex-col items-center justify-center min-h-screen bg-gradient-to-br from-blue-900 to-purple-900 text-white p-4 font-sans">
+                <div className="bg-white/10 p-8 rounded-3xl shadow-2xl backdrop-blur-sm max-w-md w-full text-center border border-white/20">
+                  <h1 className="text-4xl font-extrabold text-yellow-400 mb-2 drop-shadow-md">Academia AIVA</h1>
+                  <h2 className="text-2xl font-bold text-green-400 mb-6">Laberinto Digital</h2>
+                  <p className="mb-6 text-gray-200">¡Recoge los datos, escapa de los virus informáticos y responde las preguntas para ganar puntos!</p>
+                  <input type="text" placeholder="Escribe tu nombre aquí..." className="w-full px-4 py-3 rounded-xl text-black text-lg font-bold mb-6 text-center focus:outline-none focus:ring-4 focus:ring-yellow-400" value={playerName} onChange={(e) => setPlayerName(e.target.value)} maxLength={15} />
+                  <button onClick={startGame} className="w-full bg-yellow-500 hover:bg-yellow-400 text-black font-extrabold text-xl py-4 rounded-xl shadow-lg transition transform hover:scale-105 flex justify-center items-center gap-2"><Play fill="black" /> ¡JUGAR AHORA!</button>
+                </div>
+              </div>
+            );
+          }
+
+          return (
+            <div className="flex flex-col items-center justify-center min-h-screen bg-slate-900 text-white p-2 sm:p-4 font-sans touch-none select-none">
+              <div className="w-full max-w-md flex justify-between items-center mb-2 px-4 py-2 bg-slate-800 rounded-xl border border-slate-700 shadow-md">
+                <div className="flex-1"><p className="text-xs text-gray-400 uppercase tracking-wider">Jugador</p><p className="font-bold text-yellow-400 truncate w-20">{playerName}</p></div>
+                <div className="text-center flex-1"><p className="text-xs text-gray-400 uppercase tracking-wider">Nivel</p><p className="font-bold text-white text-lg">{level}/10</p></div>
+                <div className="text-center mx-1 flex gap-1 sm:gap-2">
+                  <button onClick={() => { if (gameState === 'PLAYING') setGameState('PAUSED'); else if (gameState === 'PAUSED') setGameState('PLAYING'); }} className="bg-slate-700 p-2 rounded-full hover:bg-slate-600 transition shadow-sm active:scale-95" title="Pausar/Reanudar Juego">
+                    {gameState === 'PAUSED' ? <Play size={18} className="text-yellow-400 ml-0.5" /> : <Pause size={18} className="text-yellow-400" />}
+                  </button>
+                  <button onClick={() => { if (gameState === 'PLAYING' || gameState === 'PAUSED') setGameState('CONFIRM_QUIT'); }} className="bg-red-600 p-2 rounded-full hover:bg-red-500 transition shadow-sm active:scale-95" title="Terminar Juego y Guardar Logro">
+                    <LogOut size={18} className="text-white" />
+                  </button>
+                </div>
+                <div className="text-right flex-1"><p className="text-xs text-gray-400 uppercase tracking-wider">Puntos</p><p className="font-bold text-green-400 text-lg">{score}</p></div>
+              </div>
+
+              <div className="w-full max-w-md flex justify-start gap-1 mb-2 px-2">
+                {[...Array(3)].map((_, i) => <div key={i} className={`w-4 h-4 rounded-full ${i < lives ? 'bg-yellow-400' : 'bg-slate-700'}`}></div>)}
+              </div>
+
+              <div className="relative bg-black rounded-lg shadow-2xl overflow-hidden border-4 border-slate-700">
+                <canvas ref={canvasRef} width={CANVAS_WIDTH} height={CANVAS_HEIGHT} className="block" style={{ width: '100%', maxWidth: '400px', height: 'auto' }} />
+
+                {gameState === 'PAUSED' && (
+                  <div className="absolute inset-0 bg-black/80 flex flex-col items-center justify-center p-6 z-10 text-center">
+                    <h3 className="text-4xl font-bold text-yellow-400 mb-6 tracking-widest">PAUSA</h3>
+                    <button onClick={() => setGameState('PLAYING')} className="bg-green-500 hover:bg-green-400 text-white font-bold py-3 px-8 rounded-full shadow-lg transition transform hover:scale-105 flex items-center justify-center gap-2"><Play fill="currentColor" size={20} /> Continuar</button>
+                  </div>
+                )}
+
+                {gameState === 'CONFIRM_QUIT' && (
+                  <div className="absolute inset-0 bg-black/90 flex flex-col items-center justify-center p-6 z-10 text-center">
+                    <h3 className="text-3xl font-bold text-red-400 mb-4">¿Terminar el juego?</h3>
+                    <p className="text-lg text-white mb-8">Podrás descargar tu diploma con los puntos acumulados.</p>
+                    <div className="flex gap-4">
+                      <button onClick={() => setGameState('GAMEOVER')} className="bg-red-600 hover:bg-red-500 text-white font-bold py-3 px-6 rounded-xl shadow-lg transition transform hover:scale-105">Sí, salir</button>
+                      <button onClick={() => setGameState('PLAYING')} className="bg-slate-600 hover:bg-slate-500 text-white font-bold py-3 px-6 rounded-xl shadow-lg transition transform hover:scale-105">Seguir jugando</button>
+                    </div>
+                  </div>
+                )}
+
+                {gameState === 'QUESTION' && currentQuestion && (
+                  <div className="absolute inset-0 bg-black/90 flex flex-col items-center justify-center p-4 z-10 text-center">
+                    <h3 className="text-2xl font-bold text-yellow-400 mb-4 animate-bounce">¡Pregunta Sorpresa!</h3>
+                    <p className="text-lg font-medium text-white mb-6">{currentQuestion.q}</p>
+                    <div className="w-full space-y-2">
+                      {currentQuestion.options.map((opt, idx) => (
+                        <button key={idx} onClick={() => handleAnswer(idx)} className="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 px-4 rounded-lg transition transform active:scale-95">{opt}</button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {gameState === 'TRIVIA' && (
+                  <div className="absolute inset-0 bg-blue-900/95 flex flex-col items-center justify-center p-6 z-10 text-center">
+                    <Award size={64} className="text-yellow-400 mb-4 mx-auto" />
+                    <h3 className="text-3xl font-bold text-white mb-4">¡Nivel Completado!</h3>
+                    <div className="bg-white/10 p-4 rounded-xl border border-blue-400 mb-6"><p className="text-lg font-medium text-blue-200">{currentTrivia}</p></div>
+                    <button onClick={() => setGameState('PLAYING')} className="bg-green-500 hover:bg-green-400 text-white font-bold py-3 px-8 rounded-full shadow-lg transition transform hover:scale-105">Siguiente Nivel</button>
+                  </div>
+                )}
+
+                {(gameState === 'GAMEOVER' || gameState === 'VICTORY') && (
+                  <div className="absolute inset-0 bg-black/90 flex flex-col items-center justify-center p-6 z-10 text-center">
+                    <h3 className={`text-4xl font-bold mb-2 ${gameState === 'VICTORY' ? 'text-green-400' : 'text-red-500'}`}>{gameState === 'VICTORY' ? '¡GANASTE!' : '¡JUEGO TERMINADO!'}</h3>
+                    <p className="text-xl text-white mb-6">Puntaje final: <span className="text-yellow-400 font-bold">{score}</span></p>
+                    <div className="flex flex-col gap-3 w-full max-w-xs">
+                      <button onClick={handleScreenshot} className="bg-purple-600 hover:bg-purple-500 text-white font-bold py-3 px-4 rounded-xl flex items-center justify-center gap-2"><Camera size={20} /> Guardar mi Logro</button>
+                      <button onClick={startGame} className="bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 px-4 rounded-xl flex items-center justify-center gap-2"><RefreshCw size={20} /> Jugar de Nuevo</button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="mt-6 sm:mt-8 grid grid-cols-3 gap-2 w-48 sm:hidden">
+                <div></div><button onPointerDown={() => handleMobileControl('UP')} className="bg-slate-700/80 active:bg-slate-600 p-4 rounded-xl flex justify-center items-center text-white border-b-4 border-slate-900"><ChevronUp size={32} /></button><div></div>
+                <button onPointerDown={() => handleMobileControl('LEFT')} className="bg-slate-700/80 active:bg-slate-600 p-4 rounded-xl flex justify-center items-center text-white border-b-4 border-slate-900"><ChevronLeft size={32} /></button>
+                <button onPointerDown={() => handleMobileControl('DOWN')} className="bg-slate-700/80 active:bg-slate-600 p-4 rounded-xl flex justify-center items-center text-white border-b-4 border-slate-900"><ChevronDown size={32} /></button>
+                <button onPointerDown={() => handleMobileControl('RIGHT')} className="bg-slate-700/80 active:bg-slate-600 p-4 rounded-xl flex justify-center items-center text-white border-b-4 border-slate-900"><ChevronRight size={32} /></button>
+              </div>
+              <p className="mt-4 text-xs text-slate-500 text-center hidden sm:block">Usa las teclas W,A,S,D o las flechas de tu teclado para moverte.</p>
+            </div>
+          );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<AivaPacEdu />);
+    </script>
+</body>
+</html>
